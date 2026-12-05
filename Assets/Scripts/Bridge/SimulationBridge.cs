@@ -361,6 +361,13 @@ public class SimulationBridge : MonoBehaviour
     public IReadOnlyList<Entity> AllyRoadPaths => allyRoadPaths;
     public Entity AllyRoadPathEntity => allyRoadPaths.Count > 0 ? allyRoadPaths[0] : Entity.Null;
 
+    struct RebuiltAllyRoad
+    {
+        public Entity RoadEntity;
+        public int OldLength;
+        public float3[] OldPoints;
+    }
+
     // Rebuilds one ECS PathPoint entity per leaf road in reverse order (far tip -> bunker)
     // so AllySystem walks allies outward from the bunker to each tip.
     public void SyncAllyRoadPath()
@@ -368,6 +375,8 @@ public class SimulationBridge : MonoBehaviour
         if (!ready) return;
 
         var polylines = AllyRoadNetwork.GetLeafPolylinesWorld();
+        var rebuiltRoads = new Dictionary<Entity, RebuiltAllyRoad>();
+        var destroyedRoads = new HashSet<Entity>();
         int targetIndex = 0;
 
         for (int p = 0; p < polylines.Count; p++)
@@ -387,7 +396,8 @@ public class SimulationBridge : MonoBehaviour
                 allyRoadPaths.RemoveAt(targetIndex);
             }
 
-            if (roadEntity == Entity.Null)
+            bool reused = roadEntity != Entity.Null;
+            if (!reused)
             {
                 roadEntity = em.CreateEntity();
                 em.AddComponent<SimulationTag>(roadEntity);
@@ -397,6 +407,20 @@ public class SimulationBridge : MonoBehaviour
             }
 
             var buffer = em.GetBuffer<PathPoint>(roadEntity);
+            if (reused)
+            {
+                int oldLength = buffer.Length;
+                float3[] oldPoints = oldLength > 0 ? new float3[oldLength] : null;
+                for (int i = 0; i < oldLength; i++)
+                    oldPoints[i] = buffer[i].Value;
+                rebuiltRoads[roadEntity] = new RebuiltAllyRoad
+                {
+                    RoadEntity = roadEntity,
+                    OldLength = oldLength,
+                    OldPoints = oldPoints
+                };
+            }
+
             buffer.Clear();
             for (int i = polyline.Count - 1; i >= 0; i--)
             {
@@ -411,11 +435,100 @@ public class SimulationBridge : MonoBehaviour
         {
             Entity extra = allyRoadPaths[i];
             if (extra != Entity.Null && em.Exists(extra))
+            {
+                destroyedRoads.Add(extra);
                 em.DestroyEntity(extra);
+            }
             allyRoadPaths.RemoveAt(i);
         }
 
+        SyncAllyFollowersToRebuiltRoads(rebuiltRoads, destroyedRoads);
+
         nextAllyRoadIndex = allyRoadPaths.Count > 0 ? nextAllyRoadIndex % allyRoadPaths.Count : 0;
+    }
+
+    void SyncAllyFollowersToRebuiltRoads(
+        Dictionary<Entity, RebuiltAllyRoad> rebuiltRoads,
+        HashSet<Entity> destroyedRoads)
+    {
+        if (rebuiltRoads.Count == 0 && destroyedRoads.Count == 0)
+            return;
+
+        using var allyQuery = em.CreateEntityQuery(
+            ComponentType.ReadWrite<AllyPathFollower>(),
+            ComponentType.ReadOnly<LocalTransform>(),
+            ComponentType.ReadOnly<AllyTag>());
+        if (allyQuery.IsEmptyIgnoreFilter)
+            return;
+
+        using var entities = allyQuery.ToEntityArray(Allocator.Temp);
+        using var followers = allyQuery.ToComponentDataArray<AllyPathFollower>(Allocator.Temp);
+        using var transforms = allyQuery.ToComponentDataArray<LocalTransform>(Allocator.Temp);
+
+        for (int i = 0; i < entities.Length; i++)
+        {
+            var follower = followers[i];
+            float3 allyPos = transforms[i].Position;
+
+            if (rebuiltRoads.TryGetValue(follower.PathEntity, out var rebuilt))
+            {
+                var buffer = em.GetBuffer<PathPoint>(rebuilt.RoadEntity);
+                int newLength = buffer.Length;
+                if (newLength == 0) continue;
+
+                int prevIndex = follower.NextIndex;
+                byte prevReversing = follower.Reversing;
+
+                if (follower.Reversing != 0 && newLength > rebuilt.OldLength)
+                {
+                    follower.Reversing = 0;
+                    follower.NextIndex = FindClosestPathPointIndex(buffer, allyPos);
+                }
+                else if (follower.NextIndex >= 0)
+                {
+                    if (rebuilt.OldPoints != null && follower.NextIndex < rebuilt.OldLength)
+                        follower.NextIndex = FindClosestPathPointIndex(buffer, rebuilt.OldPoints[follower.NextIndex]);
+                    else
+                        follower.NextIndex = FindClosestPathPointIndex(buffer, allyPos);
+                }
+
+                if (follower.NextIndex != prevIndex || follower.Reversing != prevReversing)
+                    em.SetComponentData(entities[i], follower);
+            }
+            else if (destroyedRoads.Contains(follower.PathEntity))
+            {
+                follower.Reversing = 0;
+                if (allyRoadPaths.Count > 0)
+                {
+                    Entity primary = allyRoadPaths[0];
+                    var buffer = em.GetBuffer<PathPoint>(primary);
+                    follower.PathEntity = primary;
+                    follower.NextIndex = buffer.Length > 0 ? FindClosestPathPointIndex(buffer, allyPos) : 0;
+                }
+                else
+                {
+                    follower.PathEntity = Entity.Null;
+                    follower.NextIndex = 0;
+                }
+                em.SetComponentData(entities[i], follower);
+            }
+        }
+    }
+
+    static int FindClosestPathPointIndex(DynamicBuffer<PathPoint> buffer, float3 targetPos)
+    {
+        int bestIndex = 0;
+        float bestDistSq = float.MaxValue;
+        for (int i = 0; i < buffer.Length; i++)
+        {
+            float d = math.distancesq(buffer[i].Value.xy, targetPos.xy);
+            if (d < bestDistSq)
+            {
+                bestDistSq = d;
+                bestIndex = i;
+            }
+        }
+        return bestIndex;
     }
 
     public Entity NextAllyRoadPath()

@@ -11,6 +11,8 @@ public class Enemy : NPCBehaviour, IDamageable
     public Entity Entity { get; set; }
     public GameObject ExplosionParticle => explosionParticle;
 
+    void Awake() => SpriteOutline.Ensure(gameObject);
+
     public void OnHit()
     {
         if (hitParticle != null)

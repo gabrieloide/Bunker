@@ -385,6 +385,163 @@ namespace Bunker.Tests
             }
         }
 
+        [Test]
+        public void RoadCard_OnPlacementAccepted_CapturesPlan_AndIgnoresPostDropRefresh()
+        {
+            var networkType = Type.GetType("AllyRoadNetwork, Assembly-CSharp");
+            var roadCardType = Type.GetType("RoadCard, Assembly-CSharp");
+            var roadDefType = Type.GetType("RoadCardDefinition, Assembly-CSharp");
+            Assert.IsNotNull(networkType);
+            Assert.IsNotNull(roadCardType);
+            Assert.IsNotNull(roadDefType);
+
+            var initMethod = networkType.GetMethod("Initialize", BindingFlags.Public | BindingFlags.Static);
+            var clearMethod = networkType.GetMethod("Clear", BindingFlags.Public | BindingFlags.Static);
+            var roadCellsProp = networkType.GetProperty("RoadCells", BindingFlags.Public | BindingFlags.Static);
+            var refreshPlanMethod = roadCardType.GetMethod("RefreshPlan", BindingFlags.NonPublic | BindingFlags.Instance, null, new[] { typeof(Vector3) }, null);
+            var onAcceptedMethod = roadCardType.GetMethod("OnPlacementAccepted", BindingFlags.NonPublic | BindingFlags.Instance);
+            var cardBehaviourMethod = roadCardType.GetMethod("CardBehaviour", BindingFlags.NonPublic | BindingFlags.Instance);
+            var committedCellsField = roadCardType.GetField("committedCells", BindingFlags.NonPublic | BindingFlags.Instance);
+            var hasCapturedPlanField = roadCardType.GetField("hasCapturedPlan", BindingFlags.NonPublic | BindingFlags.Instance);
+            var defField = roadCardType.GetField("definition", BindingFlags.Public | BindingFlags.Instance);
+
+            Assert.IsNotNull(refreshPlanMethod);
+            Assert.IsNotNull(onAcceptedMethod);
+            Assert.IsNotNull(cardBehaviourMethod);
+            Assert.IsNotNull(committedCellsField);
+            Assert.IsNotNull(hasCapturedPlanField);
+
+            var go = new GameObject("TestRoadCard");
+            var def = ScriptableObject.CreateInstance(roadDefType);
+            try
+            {
+                clearMethod.Invoke(null, null);
+                initMethod.Invoke(null, new object[] { Vector3.zero, 12 });
+
+                var card = go.AddComponent(roadCardType);
+                defField.SetValue(card, def);
+
+                // Plan at (3, 0, 0) and accept placement
+                refreshPlanMethod.Invoke(card, new object[] { new Vector3(3f, 0f, 0f) });
+                onAcceptedMethod.Invoke(card, null);
+                Assert.IsTrue((bool)hasCapturedPlanField.GetValue(card));
+
+                // Simulate pointer moving elsewhere before CardBehaviour runs
+                refreshPlanMethod.Invoke(card, new object[] { new Vector3(0f, 3f, 0f) });
+                cardBehaviourMethod.Invoke(card, null);
+
+                var roadCells = (IReadOnlyCollection<Vector3Int>)roadCellsProp.GetValue(null);
+                var committed = new HashSet<Vector3Int>(roadCells);
+                Assert.IsTrue(committed.Contains(new Vector3Int(1, 0, 0)));
+                Assert.IsTrue(committed.Contains(new Vector3Int(2, 0, 0)));
+                Assert.IsTrue(committed.Contains(new Vector3Int(3, 0, 0)));
+                Assert.IsFalse(committed.Contains(new Vector3Int(0, 1, 0)));
+
+                var capturedList = (List<Vector3Int>)committedCellsField.GetValue(card);
+                Assert.AreEqual(0, capturedList.Count);
+                Assert.IsFalse((bool)hasCapturedPlanField.GetValue(card));
+            }
+            finally
+            {
+                clearMethod.Invoke(null, null);
+                UnityEngine.Object.DestroyImmediate(def);
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
+        [Test]
+        public void SimulationBridge_SyncAllyRoadPath_AdjustsFollowersOnExtendAndDestroy()
+        {
+            var simBridgeType = Type.GetType("SimulationBridge, Assembly-CSharp");
+            var networkType = Type.GetType("AllyRoadNetwork, Assembly-CSharp");
+            Assert.IsNotNull(simBridgeType);
+            Assert.IsNotNull(networkType);
+
+            var initMethod = networkType.GetMethod("Initialize", BindingFlags.Public | BindingFlags.Static);
+            var clearMethod = networkType.GetMethod("Clear", BindingFlags.Public | BindingFlags.Static);
+            var commitMethod = networkType.GetMethod("CommitSegment", BindingFlags.Public | BindingFlags.Static);
+            var syncMethod = simBridgeType.GetMethod("SyncAllyRoadPath", BindingFlags.Public | BindingFlags.Instance);
+            var pathsProp = simBridgeType.GetProperty("AllyRoadPaths", BindingFlags.Public | BindingFlags.Instance);
+            var emField = simBridgeType.GetField("em", BindingFlags.NonPublic | BindingFlags.Instance);
+            var readyField = simBridgeType.GetField("ready", BindingFlags.NonPublic | BindingFlags.Instance);
+
+            using var world = new World("SyncAllyRoadTestWorld");
+            var em = world.EntityManager;
+            var go = new GameObject("TestSimulationBridge");
+            try
+            {
+                clearMethod.Invoke(null, null);
+                initMethod.Invoke(null, new object[] { Vector3.zero, 20 });
+                commitMethod.Invoke(null, new object[] { new[] { new Vector3Int(1, 0, 0), new Vector3Int(2, 0, 0) } });
+
+                var bridge = go.AddComponent(simBridgeType);
+                emField.SetValue(bridge, em);
+                readyField.SetValue(bridge, true);
+
+                syncMethod.Invoke(bridge, null);
+                var paths = (IReadOnlyList<Entity>)pathsProp.GetValue(bridge);
+                Assert.AreEqual(1, paths.Count);
+                Entity road0 = paths[0];
+
+                // Buffer is [ (2,0,0), (1,0,0), (0,0,0) ]
+                var walkingAlly = em.CreateEntity();
+                em.AddComponent<AllyTag>(walkingAlly);
+                em.AddComponentData(walkingAlly, LocalTransform.FromPosition(new float3(1.5f, 0f, 0f)));
+                em.AddComponentData(walkingAlly, new AllyPathFollower { PathEntity = road0, NextIndex = 0, Reversing = 0 });
+
+                var reversingAlly = em.CreateEntity();
+                em.AddComponent<AllyTag>(reversingAlly);
+                em.AddComponentData(reversingAlly, LocalTransform.FromPosition(new float3(1.8f, 0f, 0f)));
+                em.AddComponentData(reversingAlly, new AllyPathFollower { PathEntity = road0, NextIndex = 1, Reversing = 1 });
+
+                // Extend tip to (4,0,0) -> buffer becomes [ (4,0,0), (3,0,0), (2,0,0), (1,0,0), (0,0,0) ]
+                commitMethod.Invoke(null, new object[] { new[] { new Vector3Int(3, 0, 0), new Vector3Int(4, 0, 0) } });
+                syncMethod.Invoke(bridge, null);
+
+                var walkingAfter = em.GetComponentData<AllyPathFollower>(walkingAlly);
+                Assert.AreEqual(road0, walkingAfter.PathEntity);
+                Assert.AreEqual(2, walkingAfter.NextIndex);
+                Assert.AreEqual(0, walkingAfter.Reversing);
+
+                var reversingAfter = em.GetComponentData<AllyPathFollower>(reversingAlly);
+                Assert.AreEqual(road0, reversingAfter.PathEntity);
+                Assert.AreEqual(0, reversingAfter.Reversing);
+                Assert.AreEqual(2, reversingAfter.NextIndex);
+
+                // Add a second branch so an extra road entity is created, then collapse back to 1 road
+                commitMethod.Invoke(null, new object[] { new[] { new Vector3Int(1, 1, 0), new Vector3Int(1, 2, 0) } });
+                syncMethod.Invoke(bridge, null);
+                Assert.AreEqual(2, paths.Count);
+                Entity extraRoad = paths[1];
+
+                var branchAlly = em.CreateEntity();
+                em.AddComponent<AllyTag>(branchAlly);
+                em.AddComponentData(branchAlly, LocalTransform.FromPosition(new float3(1f, 1.5f, 0f)));
+                em.AddComponentData(branchAlly, new AllyPathFollower { PathEntity = extraRoad, NextIndex = 0, Reversing = 1 });
+
+                // Rebuild single straight road so extraRoad is destroyed
+                initMethod.Invoke(null, new object[] { Vector3.zero, 20 });
+                commitMethod.Invoke(null, new object[] { new[] { new Vector3Int(1, 0, 0), new Vector3Int(2, 0, 0), new Vector3Int(3, 0, 0), new Vector3Int(4, 0, 0) } });
+                syncMethod.Invoke(bridge, null);
+
+                Assert.AreEqual(1, paths.Count);
+                var reassigned = em.GetComponentData<AllyPathFollower>(branchAlly);
+                Assert.AreEqual(paths[0], reassigned.PathEntity);
+                Assert.AreEqual(0, reassigned.Reversing);
+                Assert.AreEqual(3, reassigned.NextIndex);
+            }
+            finally
+            {
+                if (go != null)
+                {
+                    var bridge = go.GetComponent(simBridgeType);
+                    if (bridge != null) readyField.SetValue(bridge, false);
+                    UnityEngine.Object.DestroyImmediate(go);
+                }
+                clearMethod.Invoke(null, null);
+            }
+        }
+
         static void AssertContiguousFromBunker(Vector3Int bunker, List<Vector3Int> path)
         {
             Assert.GreaterOrEqual(path.Count, 2);

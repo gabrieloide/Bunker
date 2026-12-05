@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Reflection;
 using NUnit.Framework;
 using Unity.Collections;
 using Unity.Entities;
@@ -482,6 +484,74 @@ namespace Bunker.Tests
             var ring = Resources.Load<Material>("EnemyFlagRing");
             Assert.IsNotNull(ring);
             Assert.AreEqual("Bunker/DottedRing", ring.shader.name);
+        }
+
+        [Test]
+        public void FlagCard_StepPending_AllowsFlagIntoFullHandBeforeFlagExistsInHandOrQueue()
+        {
+            var flagCardType = Type.GetType("FlagCard, Assembly-CSharp");
+            var deckType = Type.GetType("Deck, Assembly-CSharp");
+            var handLayoutType = Type.GetType("HandLayout, Assembly-CSharp");
+            var flagDefType = Type.GetType("FlagCardDefinition, Assembly-CSharp");
+            var towerDefType = Type.GetType("TowerCardDefinition, Assembly-CSharp");
+            var simDispatcherType = Type.GetType("SimEventDispatcher, Assembly-CSharp");
+
+            Assert.IsNotNull(flagCardType);
+            Assert.IsNotNull(deckType);
+            Assert.IsNotNull(handLayoutType);
+            Assert.IsNotNull(flagDefType);
+            Assert.IsNotNull(towerDefType);
+            Assert.IsNotNull(simDispatcherType);
+
+            var resetSimMethod = simDispatcherType.GetMethod("ResetStatics", BindingFlags.Public | BindingFlags.Static);
+            var resetFlagMethod = flagCardType.GetMethod("ResetStatics", BindingFlags.NonPublic | BindingFlags.Static);
+            var beginStepMethod = flagCardType.GetMethod("BeginStep", BindingFlags.Public | BindingFlags.Static);
+            var stepPendingProp = flagCardType.GetProperty("StepPending", BindingFlags.Public | BindingFlags.Static);
+            var stepActiveProp = flagCardType.GetProperty("StepActive", BindingFlags.Public | BindingFlags.Static);
+            var hasRoomMethod = deckType.GetMethod("HasRoomFor", BindingFlags.Public | BindingFlags.Instance);
+            var handField = deckType.GetField("hand", BindingFlags.NonPublic | BindingFlags.Instance);
+            var cardsField = handLayoutType.GetField("cards", BindingFlags.NonPublic | BindingFlags.Instance);
+
+            Assert.IsNotNull(stepPendingProp);
+            Assert.IsNotNull(stepActiveProp);
+            Assert.IsNotNull(hasRoomMethod);
+
+            var deckGo = new GameObject("TestDeck");
+            var handGo = new GameObject("TestHandLayout");
+            var flagDef = ScriptableObject.CreateInstance(flagDefType);
+            var towerDef = ScriptableObject.CreateInstance(towerDefType);
+            try
+            {
+                resetSimMethod.Invoke(null, null);
+                resetFlagMethod.Invoke(null, null);
+
+                var deck = deckGo.AddComponent(deckType);
+                var hand = handGo.AddComponent(handLayoutType);
+                handField.SetValue(deck, hand);
+
+                // Fill hand to maxCards (5) with null/placeholder slots so HasRoom is false and no flag is in hand
+                var cardsList = (System.Collections.IList)cardsField.GetValue(hand);
+                for (int i = 0; i < 5; i++)
+                    cardsList.Add(null);
+
+                beginStepMethod.Invoke(null, null);
+
+                Assert.IsTrue((bool)stepPendingProp.GetValue(null));
+                Assert.IsFalse((bool)stepActiveProp.GetValue(null), "no flag is in hand or draw pile yet");
+                Assert.IsTrue((bool)hasRoomMethod.Invoke(deck, new object[] { flagDef }),
+                    "FlagCardDefinition must fit into a full hand when StepPending is true");
+                Assert.IsFalse((bool)hasRoomMethod.Invoke(deck, new object[] { towerDef }),
+                    "Non-flag cards must still respect maxCards");
+            }
+            finally
+            {
+                resetFlagMethod.Invoke(null, null);
+                resetSimMethod.Invoke(null, null);
+                UnityEngine.Object.DestroyImmediate(flagDef);
+                UnityEngine.Object.DestroyImmediate(towerDef);
+                UnityEngine.Object.DestroyImmediate(handGo);
+                UnityEngine.Object.DestroyImmediate(deckGo);
+            }
         }
     }
 }

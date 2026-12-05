@@ -1,6 +1,6 @@
 using UnityEngine;
 
-// Smoke over a bunker (the player's or the enemy base): thin while its life is low, thick once it is destroyed.
+// Smoke over a bunker (the player's or the enemy base) while its life is low; removed once destroyed.
 // The emitter is Resources/BunkerSmoke (PixelSmoke with the Group 23Explotion puff frames).
 public class BunkerSmoke
 {
@@ -11,6 +11,7 @@ public class BunkerSmoke
     readonly float threshold;
     readonly SpriteRenderer bodyRenderer;
     PixelSmoke smoke;
+    bool destroyed;
 
     public BunkerSmoke(Transform owner, float threshold = 0.3f, SpriteRenderer bodyRenderer = null)
     {
@@ -31,7 +32,7 @@ public class BunkerSmoke
     // Smoke on at or below the threshold, off again if the bunker is healed above it
     public void SetLife(float life, float maxLife)
     {
-        if (smoke != null && smoke.Destroyed) return;
+        if (destroyed) return;
         bool low = maxLife > 0f && life / maxLife <= threshold;
         if (low && smoke == null) Start();
         else if (!low && smoke != null) { Object.Destroy(smoke.gameObject); smoke = null; }
@@ -39,8 +40,12 @@ public class BunkerSmoke
 
     public void SetDestroyed()
     {
-        if (smoke == null) Start();
-        if (smoke != null) smoke.Destroyed = true;
+        destroyed = true;
+        if (smoke != null)
+        {
+            Object.Destroy(smoke.gameObject);
+            smoke = null;
+        }
     }
 
     void Start()

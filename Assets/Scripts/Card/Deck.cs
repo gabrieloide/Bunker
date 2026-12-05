@@ -14,7 +14,7 @@ public class Deck : MonoBehaviour
     public bool HasRoom => hand != null && hand.Count < maxCards;
 
     // During the flag step a flag always fits: it's the only card shown, and planting it frees the extra slot
-    public bool HasRoomFor(CardDefinition card) => HasRoom || (hand != null && card is FlagCardDefinition && FlagCard.StepActive);
+    public bool HasRoomFor(CardDefinition card) => HasRoom || (hand != null && card is FlagCardDefinition && FlagCard.StepPending);
 
     private void Awake()
     {

@@ -6,8 +6,10 @@ using UnityEngine;
 public class RoadCard : Card
 {
     readonly List<Vector3Int> plannedCells = new List<Vector3Int>();
+    readonly List<Vector3Int> committedCells = new List<Vector3Int>();
     Vector3Int plannedAnchor;
     bool hasValidPlan;
+    bool hasCapturedPlan;
 
     int MaxTilesPerCard => definition is RoadCardDefinition road ? road.maxTilesPerCard : 5;
     float HalfWidth => definition is RoadCardDefinition road ? road.halfWidth : 0.16f;
@@ -59,13 +61,37 @@ public class RoadCard : Card
         base.OnDestroy();
     }
 
+    protected override void OnPlacementAccepted()
+    {
+        if (!hasValidPlan || plannedCells.Count == 0)
+            RefreshPlan();
+
+        committedCells.Clear();
+        hasCapturedPlan = hasValidPlan && plannedCells.Count > 0;
+        if (hasCapturedPlan)
+            committedCells.AddRange(plannedCells);
+    }
+
     protected override void CardBehaviour()
     {
-        RefreshPlan();
-        if (!hasValidPlan || plannedCells.Count == 0)
+        List<Vector3Int> cellsToCommit;
+        if (hasCapturedPlan)
+        {
+            cellsToCommit = new List<Vector3Int>(committedCells);
+            committedCells.Clear();
+            hasCapturedPlan = false;
+        }
+        else
+        {
+            RefreshPlan(DropOrigin);
+            if (!hasValidPlan || plannedCells.Count == 0)
+                return;
+            cellsToCommit = new List<Vector3Int>(plannedCells);
+        }
+
+        if (cellsToCommit.Count == 0)
             return;
 
-        var cellsToCommit = new List<Vector3Int>(plannedCells);
         CommitRoad(cellsToCommit);
     }
 
@@ -78,7 +104,9 @@ public class RoadCard : Card
             SimulationBridge.Instance.SyncAllyRoadPath();
     }
 
-    void RefreshPlan()
+    void RefreshPlan() => RefreshPlan(PointerWorld());
+
+    void RefreshPlan(Vector3 targetWorldPos)
     {
         if (!AllyRoadNetwork.Initialized)
         {
@@ -87,7 +115,7 @@ public class RoadCard : Card
             AllyRoadNetwork.Initialize(fallbackBunker, maxTiles);
         }
 
-        hasValidPlan = AllyRoadNetwork.TryPlanSegment(PointerWorld(), MaxTilesPerCard, out var cells, out plannedAnchor);
+        hasValidPlan = AllyRoadNetwork.TryPlanSegment(targetWorldPos, MaxTilesPerCard, out var cells, out plannedAnchor);
         plannedCells.Clear();
         if (hasValidPlan)
             plannedCells.AddRange(cells);

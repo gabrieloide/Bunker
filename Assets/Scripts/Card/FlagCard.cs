@@ -76,8 +76,11 @@ public class FlagCard : Card
 
     public static void BeginStep() => awaitingPlant = true;
 
+    // True from BeginStep() until a flag is planted (even before the dealt flag enters hand or draw pile)
+    public static bool StepPending => awaitingPlant && SimulationBridge.IsPreparationPhase && !SimEventDispatcher.IsGameOver;
+
     // Only while a flag card can actually be reached (hand or draw pile): trashing it must not lock the hand
-    public static bool StepActive => awaitingPlant && SimulationBridge.IsPreparationPhase && !SimEventDispatcher.IsGameOver && FlagAvailable();
+    public static bool StepActive => StepPending && FlagAvailable();
 
     public static bool Allows(CardDefinition card) => !StepActive || card is FlagCardDefinition;
 

@@ -19,6 +19,8 @@ public class AllyView : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics() => active.Clear();
 
+    void Awake() => SpriteOutline.Ensure(gameObject);
+
     void OnEnable() => active.Add(this);
     void OnDisable() => active.Remove(this);
 
