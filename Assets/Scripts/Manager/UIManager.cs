@@ -615,7 +615,7 @@ public class UIManager : MonoBehaviour
 
     private void OnReadyClicked()
     {
-        if (!SimulationBridge.IsPreparationPhase || !FlagTerritory.HasTerritory || SimEventDispatcher.IsGameOver)
+        if (!SimulationBridge.IsPreparationPhase || !FlagTerritory.HasTerritory || FlagCard.StepActive || SimEventDispatcher.IsGameOver)
             return;
         if (!SimulationBridge.RequestWaveStart()) return;
         SetReadyButtonVisible(false);
@@ -703,13 +703,7 @@ public class UIManager : MonoBehaviour
         if (messageLabel == null || string.IsNullOrEmpty(bannerText)) return;
 
         int revealed = Mathf.Clamp(bannerRevealedCount, 0, bannerText.Length);
-        string revealedPart = bannerText.Substring(0, revealed);
-        string cursorPart = bannerCursorOn ? "█" : "<alpha=#00>█</alpha>";
-        string unrevealedPart = revealed < bannerText.Length
-            ? $"<alpha=#00>{bannerText.Substring(revealed)}</alpha>"
-            : string.Empty;
-
-        messageLabel.text = revealedPart + cursorPart + unrevealedPart;
+        messageLabel.text = bannerText.Substring(0, revealed);
     }
 
     private void UpdateBanner(float dt)
@@ -840,7 +834,7 @@ public class UIManager : MonoBehaviour
         UpdateBanner(ClampBannerDelta(rawDt));
 
         bool prep = SimulationBridge.IsPreparationPhase && !SimEventDispatcher.IsGameOver;
-        bool showReady = prep && FlagTerritory.HasTerritory && !SimulationBridge.WaveStartPending;
+        bool showReady = prep && FlagTerritory.HasTerritory && !FlagCard.StepActive && !SimulationBridge.WaveStartPending;
         SetReadyButtonVisible(showReady);
     }
 

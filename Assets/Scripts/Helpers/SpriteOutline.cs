@@ -1,21 +1,34 @@
 using UnityEngine;
 
-// Attaches a dilated silhouette SpriteRenderer behind a target SpriteRenderer
-// to render a crisp pixel-art outline using Bunker/SpriteSilhouetteOutline.
+// Attaches 8 offset solid-silhouette SpriteRenderers behind a target SpriteRenderer
+// to render a crisp 1-art-pixel outline that never clips on tight 16x16 sprite edges
+// and never bleeds into neighbouring spritesheet frames.
 public class SpriteOutline : MonoBehaviour
 {
     const string ShaderName = "Bunker/SpriteSilhouetteOutline";
-    const string ChildName = "Outline";
+    const string ChildPrefix = "Outline";
+    const float DefaultPixelsPerUnit = 16f;
 
     static readonly int OutlineWidthId = Shader.PropertyToID("_OutlineWidth");
+    static readonly Vector2[] Directions =
+    {
+        new Vector2( 1f,  0f),
+        new Vector2(-1f,  0f),
+        new Vector2( 0f,  1f),
+        new Vector2( 0f, -1f),
+        new Vector2( 1f,  1f),
+        new Vector2(-1f,  1f),
+        new Vector2( 1f, -1f),
+        new Vector2(-1f, -1f),
+    };
+
     static Material sharedMaterial;
 
     [SerializeField] Color outlineColor = Color.white;
     [SerializeField, Min(0f)] float outlineWidth = 1f;
 
     SpriteRenderer source;
-    SpriteRenderer outline;
-    MaterialPropertyBlock propertyBlock;
+    SpriteRenderer[] outlines;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics()
@@ -39,7 +52,8 @@ public class SpriteOutline : MonoBehaviour
         {
             hideFlags = HideFlags.HideAndDontSave
         };
-        sharedMaterial.SetFloat(OutlineWidthId, 1f);
+        // Zero UV dilation: each child renders the exact sprite silhouette at a 1-pixel world offset
+        sharedMaterial.SetFloat(OutlineWidthId, 0f);
         return sharedMaterial;
     }
 
@@ -65,7 +79,7 @@ public class SpriteOutline : MonoBehaviour
         foreach (var candidate in target.GetComponentsInChildren<SpriteRenderer>(true))
         {
             if (candidate == null) continue;
-            if (candidate.gameObject.name == ChildName) continue;
+            if (candidate.gameObject.name.StartsWith(ChildPrefix)) continue;
             if (candidate.GetComponentInParent<WorldLifeBar>(true) != null) continue;
             if (candidate.GetComponentInParent<PixelSmoke>(true) != null) continue;
             return candidate;
@@ -88,8 +102,12 @@ public class SpriteOutline : MonoBehaviour
 
     void OnDisable()
     {
-        if (outline != null)
-            outline.enabled = false;
+        if (outlines == null) return;
+        for (int i = 0; i < outlines.Length; i++)
+        {
+            if (outlines[i] != null)
+                outlines[i].enabled = false;
+        }
     }
 
     void LateUpdate()
@@ -112,65 +130,76 @@ public class SpriteOutline : MonoBehaviour
             source = GetComponent<SpriteRenderer>();
         if (source == null) return;
 
-        if (outline == null)
-        {
-            var existing = transform.Find(ChildName);
-            GameObject childGo;
-            if (existing != null)
-            {
-                childGo = existing.gameObject;
-                outline = childGo.GetComponent<SpriteRenderer>();
-                if (outline == null)
-                    outline = childGo.AddComponent<SpriteRenderer>();
-            }
-            else
-            {
-                childGo = new GameObject(ChildName, typeof(SpriteRenderer));
-                childGo.transform.SetParent(transform, false);
-                outline = childGo.GetComponent<SpriteRenderer>();
-            }
-
-            childGo.transform.localPosition = Vector3.zero;
-            childGo.transform.localRotation = Quaternion.identity;
-            childGo.transform.localScale = Vector3.one;
-        }
+        if (outlines == null || outlines.Length != Directions.Length)
+            outlines = new SpriteRenderer[Directions.Length];
 
         var mat = GetSharedMaterial();
-        if (mat != null && outline.sharedMaterial != mat)
-            outline.sharedMaterial = mat;
+        for (int i = 0; i < Directions.Length; i++)
+        {
+            if (outlines[i] == null)
+            {
+                string childName = $"{ChildPrefix}_{i}";
+                var existing = transform.Find(childName);
+                GameObject childGo;
+                if (existing != null)
+                {
+                    childGo = existing.gameObject;
+                    outlines[i] = childGo.GetComponent<SpriteRenderer>();
+                    if (outlines[i] == null)
+                        outlines[i] = childGo.AddComponent<SpriteRenderer>();
+                }
+                else
+                {
+                    childGo = new GameObject(childName, typeof(SpriteRenderer));
+                    childGo.transform.SetParent(transform, false);
+                    outlines[i] = childGo.GetComponent<SpriteRenderer>();
+                }
+
+                childGo.transform.localRotation = Quaternion.identity;
+                childGo.transform.localScale = Vector3.one;
+            }
+
+            if (mat != null && outlines[i].sharedMaterial != mat)
+                outlines[i].sharedMaterial = mat;
+        }
 
         ApplyStyle();
     }
 
     void ApplyStyle()
     {
-        if (outline == null) return;
-
-        outline.color = outlineColor;
-
-        if (!Mathf.Approximately(outlineWidth, 1f))
+        if (outlines == null) return;
+        for (int i = 0; i < outlines.Length; i++)
         {
-            propertyBlock ??= new MaterialPropertyBlock();
-            outline.GetPropertyBlock(propertyBlock);
-            propertyBlock.SetFloat(OutlineWidthId, outlineWidth);
-            outline.SetPropertyBlock(propertyBlock);
-        }
-        else if (propertyBlock != null)
-        {
-            outline.SetPropertyBlock(null);
-            propertyBlock = null;
+            if (outlines[i] != null)
+                outlines[i].color = outlineColor;
         }
     }
 
     void Sync()
     {
-        if (source == null || outline == null) return;
+        if (source == null || outlines == null) return;
 
-        outline.sprite = source.sprite;
-        outline.flipX = source.flipX;
-        outline.flipY = source.flipY;
-        outline.sortingLayerID = source.sortingLayerID;
-        outline.sortingOrder = source.sortingOrder - 1;
-        outline.enabled = source.enabled && source.sprite != null;
+        Sprite sprite = source.sprite;
+        bool visible = source.enabled && sprite != null && outlineWidth > 0f;
+        float ppu = sprite != null && sprite.pixelsPerUnit > 0f ? sprite.pixelsPerUnit : DefaultPixelsPerUnit;
+        float step = outlineWidth / ppu;
+
+        for (int i = 0; i < outlines.Length; i++)
+        {
+            var r = outlines[i];
+            if (r == null) continue;
+
+            r.enabled = visible;
+            if (!visible) continue;
+
+            r.sprite = sprite;
+            r.flipX = source.flipX;
+            r.flipY = source.flipY;
+            r.sortingLayerID = source.sortingLayerID;
+            r.sortingOrder = source.sortingOrder - 1;
+            Vector2 dir = Directions[i];
+            r.transform.localPosition = new Vector3(dir.x * step, dir.y * step, 0f);
+        }
     }
 }

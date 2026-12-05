@@ -31,15 +31,128 @@ namespace Bunker.Simulation
 
             bool preferHorizontalFirst = Mathf.Abs(targetCell.x - anchorCell.x) >= Mathf.Abs(targetCell.y - anchorCell.y);
 
-            if (TryBuildLPath(bunkerCell, existingRoadCells, anchorCell, targetCell, preferHorizontalFirst, budget, isCellAllowed, plannedCells))
-                return true;
+            var primary = new List<Vector3Int>();
+            bool hasPrimary = TryBuildLPath(bunkerCell, existingRoadCells, anchorCell, targetCell, preferHorizontalFirst, budget, isCellAllowed, primary);
 
-            plannedCells.Clear();
-            if (TryBuildLPath(bunkerCell, existingRoadCells, anchorCell, targetCell, !preferHorizontalFirst, budget, isCellAllowed, plannedCells))
+            var alternate = new List<Vector3Int>();
+            bool hasAlternate = TryBuildLPath(bunkerCell, existingRoadCells, anchorCell, targetCell, !preferHorizontalFirst, budget, isCellAllowed, alternate);
+
+            List<Vector3Int> best = PickBetterCandidate(primary, hasPrimary, alternate, hasAlternate, targetCell);
+
+            bool reachedTarget = best != null && best.Count > 0 && best[best.Count - 1] == targetCell;
+            if (!reachedTarget)
+            {
+                var bfs = new List<Vector3Int>();
+                if (TryBuildBfsPath(bunkerCell, existingRoadCells, anchorCell, targetCell, budget, isCellAllowed, bfs))
+                    best = PickBetterCandidate(best, best != null && best.Count > 0, bfs, true, targetCell);
+            }
+
+            if (best != null && best.Count > 0)
+            {
+                plannedCells.AddRange(best);
                 return true;
+            }
 
             plannedCells.Clear();
             return false;
+        }
+
+        static List<Vector3Int> PickBetterCandidate(
+            List<Vector3Int> a, bool hasA,
+            List<Vector3Int> b, bool hasB,
+            Vector3Int targetCell)
+        {
+            if (!hasA && !hasB) return null;
+            if (hasA && !hasB) return a;
+            if (!hasA && hasB) return b;
+
+            int distA = Manhattan(a[a.Count - 1], targetCell);
+            int distB = Manhattan(b[b.Count - 1], targetCell);
+            if (distA != distB)
+                return distA < distB ? a : b;
+
+            // Same distance to target: prefer the candidate that needed fewer tiles (or primary on tie)
+            return b.Count < a.Count ? b : a;
+        }
+
+        static bool TryBuildBfsPath(
+            Vector3Int bunkerCell,
+            HashSet<Vector3Int> existingRoadCells,
+            Vector3Int anchor,
+            Vector3Int target,
+            int maxCount,
+            Func<Vector3Int, bool> isCellAllowed,
+            List<Vector3Int> output)
+        {
+            output.Clear();
+            var parent = new Dictionary<Vector3Int, Vector3Int>();
+            var depth = new Dictionary<Vector3Int, int> { [anchor] = 0 };
+            var queue = new Queue<Vector3Int>();
+            queue.Enqueue(anchor);
+
+            Vector3Int bestCell = anchor;
+            int bestDist = Manhattan(anchor, target);
+            int bestDepth = 0;
+
+            while (queue.Count > 0)
+            {
+                var curr = queue.Dequeue();
+                int currDepth = depth[curr];
+                if (currDepth >= maxCount)
+                    continue;
+
+                for (int i = 0; i < FourNeighbours.Length; i++)
+                {
+                    var next = curr + FourNeighbours[i];
+                    if (next == bunkerCell || depth.ContainsKey(next))
+                        continue;
+                    if (existingRoadCells != null && existingRoadCells.Contains(next))
+                        continue;
+                    if (isCellAllowed != null && !isCellAllowed(next))
+                        continue;
+
+                    // Validate against 2x2 solid squares using the candidate path back to anchor
+                    var pathSet = new HashSet<Vector3Int>();
+                    var trace = curr;
+                    while (trace != anchor)
+                    {
+                        pathSet.Add(trace);
+                        trace = parent[trace];
+                    }
+                    if (CreatesSolidSquare(next, existingRoadCells, pathSet))
+                        continue;
+
+                    int nextDepth = currDepth + 1;
+                    depth[next] = nextDepth;
+                    parent[next] = curr;
+                    queue.Enqueue(next);
+
+                    int d = Manhattan(next, target);
+                    if (d < bestDist || (d == bestDist && nextDepth < bestDepth))
+                    {
+                        bestDist = d;
+                        bestDepth = nextDepth;
+                        bestCell = next;
+                        if (d == 0)
+                            break;
+                    }
+                }
+
+                if (bestDist == 0)
+                    break;
+            }
+
+            if (bestCell == anchor)
+                return false;
+
+            var currOut = bestCell;
+            while (currOut != anchor)
+            {
+                output.Add(currOut);
+                currOut = parent[currOut];
+            }
+            output.Reverse();
+            return output.Count > 0;
         }
 
         static Vector3Int FindNearestAnchor(Vector3Int bunkerCell, HashSet<Vector3Int> existingRoadCells, Vector3Int targetCell)

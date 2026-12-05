@@ -138,13 +138,14 @@
 
 .hud-message {
     margin: 0;
-    padding: 16px 36px;
+    padding: 6px 14px;
     background-color: #222323;
     color: #F0F6F0;
     border-width: 4px;
     border-color: #F0F6F0;
     border-radius: 0;
     font-size: 64px;
+    white-space: nowrap;
     -unity-text-align: middle-center;
     transform-origin: center;
 }

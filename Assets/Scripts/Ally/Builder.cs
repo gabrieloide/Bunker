@@ -17,6 +17,8 @@ public class Builder : MonoBehaviour
 
     float activeSpeedMultiplier = 1f;
 
+    void Awake() => SpriteOutline.Ensure(gameObject);
+
     // onArrive builds and returns how long the building takes
     public void Go(Vector3 home, Vector3 site, Func<float> onArrive, float speedMultiplier = 1f)
     {

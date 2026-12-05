@@ -20,6 +20,7 @@ public class SimulationBridge : MonoBehaviour
         && Instance.em.HasComponent<WaveState>(Instance.simEntity)
         && Instance.em.GetComponentData<WaveState>(Instance.simEntity).Phase == WavePhase.WaitingToStart
         && FlagTerritory.HasTerritory
+        && !FlagCard.StepActive
         && !SimEventDispatcher.IsGameOver;
 
     public static bool RequestWaveStart()
