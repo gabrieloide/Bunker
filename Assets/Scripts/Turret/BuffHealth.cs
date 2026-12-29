@@ -2,6 +2,9 @@ using UnityEngine;
 
 public class BuffHealth : Card
 {
+    protected override bool OccupiesCell => false;
+    protected override bool HasObstacleBelow() => false;
+
     protected override void CardBehaviour()
     {
         float healAmount = definition is HealCardDefinition heal ? heal.healAmount : 0f;

@@ -4,7 +4,6 @@ public class HelicopterCard : Card
 {
     HelicopterCardDefinition Heli => definition as HelicopterCardDefinition;
 
-    protected override bool SnapsToGrid => true;
     // It flies off, so it doesn't hold the cell
     protected override bool OccupiesCell => false;
     protected override bool InTerritory => true;

@@ -60,9 +60,8 @@ public abstract class Card : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStaticResolveCount() => ResetPendingResolveCount();
 
-    // Cards that place an object on the map snap its footprint (origin + offset) to a grid cell
-    protected virtual bool SnapsToGrid => false;
-    bool UseGrid => SnapsToGrid && PlacementGrid.Available;
+    // Every card snaps to the placement grid whenever PlacementGrid is available
+    bool UseGrid => PlacementGrid.Available;
 
     protected Vector3 PointerWorld()
     {
@@ -183,7 +182,7 @@ public abstract class Card : MonoBehaviour
     }
 
     // Radius drawn around the placement preview: a tower's attack range; 0 draws nothing
-    protected virtual float PlacedRange => SnapsToGrid && definition is TowerCardDefinition tower ? tower.range : 0f;
+    protected virtual float PlacedRange => definition is TowerCardDefinition tower ? tower.range : 0f;
 
     protected virtual void Awake()
     {
@@ -584,7 +583,7 @@ public abstract class Card : MonoBehaviour
             else
                 Destroy(flip, FallbackFlipDuration);
             // The flip holds the cell until the real occupant takes it over, so nothing else drops there meanwhile
-            if (UseGrid)
+            if (UseGrid && OccupiesCell)
                 PlacementGrid.Occupy(dropCell, flip);
         }
 

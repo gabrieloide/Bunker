@@ -3,7 +3,6 @@ using UnityEngine;
 // Land mine: buried on the enemy path (one per cell), the only ground it can go on
 public class SpawnCardOnMouse : Card
 {
-    protected override bool SnapsToGrid => true;
 
     protected override bool HasObstacleBelow()
     {

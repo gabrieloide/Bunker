@@ -9,6 +9,7 @@ using UnityEngine;
 public class Helicopter : MonoBehaviour
 {
     HelicopterCardDefinition definition;
+    Entity hoveringEntity;
 
     public void Launch(HelicopterCardDefinition def, Vector3 home, Vector3 site)
     {
@@ -22,13 +23,27 @@ public class Helicopter : MonoBehaviour
         yield return FlyTo(site);
 
         var bridge = SimulationBridge.Instance;
-        Entity entity = bridge != null ? bridge.StartHovering(definition, gameObject, site) : Entity.Null;
-        yield return Patrol(bridge, entity, site);
-        if (bridge != null)
-            bridge.StopHovering(entity);
+        hoveringEntity = bridge != null ? bridge.StartHovering(definition, gameObject, site) : Entity.Null;
+        yield return Patrol(bridge, hoveringEntity, site);
+        ReleaseHovering(bridge);
 
         yield return FlyTo(home);
         Destroy(gameObject);
+    }
+
+    void ReleaseHovering(SimulationBridge bridge)
+    {
+        if (hoveringEntity == Entity.Null)
+            return;
+        Entity toRelease = hoveringEntity;
+        hoveringEntity = Entity.Null;
+        if (bridge != null)
+            bridge.StopHovering(toRelease);
+    }
+
+    void OnDestroy()
+    {
+        ReleaseHovering(SimulationBridge.Instance);
     }
 
     IEnumerator Patrol(SimulationBridge bridge, Entity entity, Vector3 site)

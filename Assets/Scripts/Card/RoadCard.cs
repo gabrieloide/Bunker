@@ -14,7 +14,6 @@ public class RoadCard : Card
     int MaxTilesPerCard => definition is RoadCardDefinition road ? road.maxTilesPerCard : 5;
     float HalfWidth => definition is RoadCardDefinition road ? road.halfWidth : 0.16f;
 
-    protected override bool SnapsToGrid => true;
     protected override bool OccupiesCell => false;
     protected override bool InTerritory => true;
     protected override bool HasObstacleBelow() => false;

@@ -377,12 +377,41 @@ namespace Bunker.Tests
             try
             {
                 var overlay = go.AddComponent(overlayType);
+                overlayType.GetMethod("Awake", BindingFlags.NonPublic | BindingFlags.Instance)?.Invoke(overlay, null);
                 Assert.IsFalse((bool)showingArrowsProp.GetValue(overlay));
+
+                var backingField = overlayType.GetField("backingRenderer", BindingFlags.NonPublic | BindingFlags.Instance);
+                var backingRenderer = (MeshRenderer)backingField.GetValue(overlay);
+                Assert.IsNotNull(backingRenderer);
+                var block = new MaterialPropertyBlock();
+                backingRenderer.GetPropertyBlock(block);
+                Assert.AreEqual(2f, block.GetFloat("_DashHalfWidth"), 1e-4f,
+                    "Ally road backing must frame 1px white dashes in preparation so it stays visible on white ground");
             }
             finally
             {
                 UnityEngine.Object.DestroyImmediate(go);
             }
+        }
+
+        [Test]
+        public void RouteGeometry_AppendStripWithLateralOffset_JoinsNinetyDegreeCornersCleanly()
+        {
+            var vertices = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var triangles = new List<int>();
+
+            RouteGeometry.AppendStrip(
+                new[] { Vector3.zero, new Vector3(4f, 0f, 0f), new Vector3(4f, 3f, 0f) },
+                halfWidth: 0.1875f,
+                lateralOffset: 0.14f,
+                vertices, uvs, triangles);
+
+            Assert.AreEqual(8, vertices.Count);
+            Assert.AreEqual(12, triangles.Count);
+            // End of leg 0 (verts 2, 3) must coincide with start of leg 1 (verts 4, 5)
+            Assert.Less(Vector3.Distance(vertices[2], vertices[4]), 1e-4f, "left corner edge must join without a gap");
+            Assert.Less(Vector3.Distance(vertices[3], vertices[5]), 1e-4f, "right corner edge must join without a gap");
         }
 
         [Test]

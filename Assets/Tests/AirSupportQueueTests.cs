@@ -100,5 +100,30 @@ namespace Bunker.Tests
             Assert.DoesNotThrow(() => launchAllMethod.Invoke(null, null));
             Assert.AreEqual(0, GetCount());
         }
+
+        [Test]
+        public void AirStrikeDefinition_HasWiderPatrolAndRangeThanHelicopter()
+        {
+            var heliType = FindType("HelicopterCardDefinition");
+            Assert.IsNotNull(heliType);
+
+            var airDef = ScriptableObject.CreateInstance(cardDefinitionType);
+            var heliDef = ScriptableObject.CreateInstance(heliType);
+            try
+            {
+                float airPatrol = (float)cardDefinitionType.GetField("patrolRadius").GetValue(airDef);
+                float airRange = (float)cardDefinitionType.GetField("range").GetValue(airDef);
+                float heliPatrol = (float)heliType.GetField("patrolRadius").GetValue(heliDef);
+                float heliRange = (float)heliType.GetField("range").GetValue(heliDef);
+
+                Assert.Greater(airPatrol, heliPatrol, "Air Strike should patrol a wider zone than Helicopter");
+                Assert.Greater(airRange, heliRange, "Air Strike should have longer shooting range than Helicopter");
+            }
+            finally
+            {
+                Object.DestroyImmediate(airDef);
+                Object.DestroyImmediate(heliDef);
+            }
+        }
     }
 }

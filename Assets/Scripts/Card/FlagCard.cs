@@ -58,7 +58,6 @@ public class FlagCard : Card
     }
 
     protected override float PlacedRange => Radius;
-    protected override bool SnapsToGrid => true;
 
     // The flag step: every preparation opens by planting a flag. Until one is planted only flag cards
     // are shown and playable; the rest wait hidden in the hand (see HandLayout, Card.PlayableNow).

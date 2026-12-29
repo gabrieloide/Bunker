@@ -11,19 +11,21 @@ public class AllyRoadOverlay : MonoBehaviour
     const string SortingLayer = "Background";
     const int BackingSortingOrder = 12;
     const int BuiltSortingOrder = 13;
-    const int PreviewSortingOrder = 14;
+    const int PreviewBackingSortingOrder = 14;
+    const int PreviewSortingOrder = 15;
     const float LaneOffset = 0.14f;
     const float BackingHalfWidth = 0.1875f;
     const float InnerHalfWidth = 0.125f;
+    const float BackingDashHalfWidth = 2f; // 2 art pixels so dark backing frames 1px white dashes in prep
 
     static readonly Color BackingColor = new Color32(34, 35, 35, 255);
     static readonly Color BuiltColor = new Color32(240, 246, 240, 255);
-    static readonly Color PreviewColor = new Color32(34, 35, 35, 255);
     static readonly int ColorId = Shader.PropertyToID("_Color");
     static readonly int DashedId = Shader.PropertyToID("_Dashed");
     static readonly int LengthId = Shader.PropertyToID("_Length");
     static readonly int SpacingId = Shader.PropertyToID("_Spacing");
     static readonly int SpeedId = Shader.PropertyToID("_Speed");
+    static readonly int DashHalfWidthId = Shader.PropertyToID("_DashHalfWidth");
     static readonly int SweepDistanceId = Shader.PropertyToID("_SweepDistance");
     static readonly int SweepByKeyId = Shader.PropertyToID("_SweepByKey");
     const float SweepDuration = 0.35f;
@@ -35,12 +37,11 @@ public class AllyRoadOverlay : MonoBehaviour
     Material lineMaterial;
     Mesh backingMesh;
     Mesh builtMesh;
+    Mesh previewBackingMesh;
     Mesh previewMesh;
     MeshRenderer backingRenderer;
     MeshRenderer builtRenderer;
     GameObject previewObject;
-    EnemyBaseView enemyBase;
-    bool enemyBaseCached;
     MaterialPropertyBlock sweepBlock;
     bool sweeping;
     bool wasPreparation = true;
@@ -48,7 +49,6 @@ public class AllyRoadOverlay : MonoBehaviour
     float maxSweepKey;
     readonly List<Vector3> vertices = new List<Vector3>();
     readonly List<Vector2> uvs = new List<Vector2>();
-    readonly List<Vector2> sweepKeys = new List<Vector2>();
     readonly List<int> triangles = new List<int>();
     readonly List<Vector3> polyline = new List<Vector3>();
 
@@ -70,9 +70,21 @@ public class AllyRoadOverlay : MonoBehaviour
             return;
         }
 
-        backingMesh = CreateLayer("BuiltAllyRoadBacking", BackingColor, BackingSortingOrder, length: 16f, spacing: 8f, out backingRenderer);
-        builtMesh = CreateLayer("BuiltAllyRoads", BuiltColor, BuiltSortingOrder, length: 2f, spacing: 8f, out builtRenderer, speed: 6f);
-        previewMesh = CreateLayer("AllyRoadPreview", PreviewColor, PreviewSortingOrder, length: 3f, spacing: 8f, out _, out previewObject, speed: 10f);
+        backingMesh = CreateLayer(
+            "BuiltAllyRoadBacking", BackingColor, BackingSortingOrder,
+            length: 16f, spacing: 8f, out backingRenderer, dashHalfWidth: BackingDashHalfWidth);
+        builtMesh = CreateLayer(
+            "BuiltAllyRoads", BuiltColor, BuiltSortingOrder,
+            length: 2f, spacing: 8f, out builtRenderer, speed: 6f);
+
+        previewObject = new GameObject("AllyRoadPreviewRoot");
+        previewObject.transform.SetParent(transform, false);
+        previewBackingMesh = CreateLayer(
+            "AllyRoadPreviewBacking", BackingColor, PreviewBackingSortingOrder,
+            length: 16f, spacing: 8f, out _, out _, parent: previewObject.transform);
+        previewMesh = CreateLayer(
+            "AllyRoadPreview", BuiltColor, PreviewSortingOrder,
+            length: 3f, spacing: 8f, out _, out _, speed: 10f, parent: previewObject.transform);
         previewObject.SetActive(false);
 
         AllyRoadNetwork.Changed += OnNetworkChanged;
@@ -85,31 +97,39 @@ public class AllyRoadOverlay : MonoBehaviour
         if (Instance == this) Instance = null;
         if (backingMesh != null) Destroy(backingMesh);
         if (builtMesh != null) Destroy(builtMesh);
+        if (previewBackingMesh != null) Destroy(previewBackingMesh);
         if (previewMesh != null) Destroy(previewMesh);
     }
 
     public void ShowPreview(Vector3Int anchorCell, IReadOnlyList<Vector3Int> plannedCells, float halfWidth = InnerHalfWidth)
     {
-        if (previewMesh == null || previewObject == null) return;
+        if (previewMesh == null || previewBackingMesh == null || previewObject == null) return;
         if (plannedCells == null || plannedCells.Count == 0)
         {
             HidePreview();
             return;
         }
 
-        vertices.Clear();
-        uvs.Clear();
-        triangles.Clear();
         polyline.Clear();
-
         polyline.Add(AllyRoadNetwork.CellToWorld(anchorCell));
         for (int i = 0; i < plannedCells.Count; i++)
             polyline.Add(AllyRoadNetwork.CellToWorld(plannedCells[i]));
 
-        float previewHalfWidth = halfWidth > 0f ? Mathf.Min(halfWidth, InnerHalfWidth) : InnerHalfWidth;
-        RouteGeometry.AppendStrip(polyline, previewHalfWidth, LaneOffset, vertices, uvs, triangles);
-        ApplyMesh(previewMesh, vertices, uvs, triangles);
+        float previewInner = halfWidth > 0f ? Mathf.Min(halfWidth, InnerHalfWidth) : InnerHalfWidth;
+        float previewBacking = previewInner + (BackingHalfWidth - InnerHalfWidth);
+
+        BuildSinglePolylineMesh(previewBackingMesh, previewBacking);
+        BuildSinglePolylineMesh(previewMesh, previewInner);
         previewObject.SetActive(true);
+    }
+
+    void BuildSinglePolylineMesh(Mesh targetMesh, float halfWidth)
+    {
+        vertices.Clear();
+        uvs.Clear();
+        triangles.Clear();
+        RouteGeometry.AppendStrip(polyline, halfWidth, LaneOffset, vertices, uvs, triangles);
+        ApplyMesh(targetMesh, vertices, uvs, triangles);
     }
 
     public void HidePreview()
@@ -128,14 +148,14 @@ public class AllyRoadOverlay : MonoBehaviour
             {
                 sweeping = false;
                 ShowingArrows = false;
-                SetSweepProperties(null, 0f);
+                SetSweepProperties(0f, -1f);
                 return;
             }
 
             sweepElapsed = 0f;
             sweeping = true;
             ShowingArrows = true;
-            SetSweepProperties(null, 0f);
+            SetSweepProperties(0f, 0f);
             return;
         }
 
@@ -156,26 +176,18 @@ public class AllyRoadOverlay : MonoBehaviour
     {
         if (backingMesh == null || builtMesh == null) return;
 
-        if (!enemyBaseCached)
-        {
-            enemyBase = FindFirstObjectByType<EnemyBaseView>();
-            enemyBaseCached = true;
-        }
-        bool hasBase = enemyBase != null;
-        Vector2 basePos = hasBase ? (Vector2)enemyBase.transform.position : Vector2.zero;
         maxSweepKey = 0f;
-
-        RebuildBuiltLayer(backingMesh, BackingHalfWidth, hasBase, basePos);
-        RebuildBuiltLayer(builtMesh, InnerHalfWidth, hasBase, basePos);
+        RebuildBuiltLayer(backingMesh, BackingHalfWidth);
+        RebuildBuiltLayer(builtMesh, InnerHalfWidth);
 
         bool isPrep = SimulationBridge.IsPreparationPhase;
         wasPreparation = isPrep;
         ShowingArrows = !isPrep;
         sweeping = false;
-        SetSweepProperties(hasBase ? 1f : 0f, isPrep ? 0f : SweepCompleteDistance);
+        SetSweepProperties(0f, isPrep ? -1f : SweepCompleteDistance);
     }
 
-    void RebuildBuiltLayer(Mesh mesh, float halfWidth, bool hasBase, Vector2 basePos)
+    void RebuildBuiltLayer(Mesh mesh, float halfWidth)
     {
         vertices.Clear();
         uvs.Clear();
@@ -197,21 +209,11 @@ public class AllyRoadOverlay : MonoBehaviour
             RouteGeometry.AppendStrip(polyline, halfWidth, LaneOffset, vertices, uvs, triangles);
         }
 
-        if (hasBase)
-        {
-            sweepKeys.Clear();
-            for (int i = 0; i < vertices.Count; i++)
-            {
-                float key = Vector2.Distance(new Vector2(vertices[i].x, vertices[i].y), basePos);
-                if (key > maxSweepKey) maxSweepKey = key;
-                sweepKeys.Add(new Vector2(key, 0f));
-            }
-            ApplyMesh(mesh, vertices, uvs, triangles, sweepKeys);
-        }
-        else
-        {
-            ApplyMesh(mesh, vertices, uvs, triangles);
-        }
+        for (int i = 0; i < uvs.Count; i++)
+            if (uvs[i].x > maxSweepKey)
+                maxSweepKey = uvs[i].x;
+
+        ApplyMesh(mesh, vertices, uvs, triangles);
     }
 
     void SetSweepProperties(float? sweepByKey, float sweepDistance)
@@ -254,15 +256,20 @@ public class AllyRoadOverlay : MonoBehaviour
 
     static int Manhattan(Vector3Int a, Vector3Int b) => Mathf.Abs(a.x - b.x) + Mathf.Abs(a.y - b.y);
 
-    Mesh CreateLayer(string layerName, Color color, int order, float length, float spacing, out MeshRenderer layerRenderer, float? speed = null)
+    Mesh CreateLayer(
+        string layerName, Color color, int order, float length, float spacing,
+        out MeshRenderer layerRenderer, float? speed = null, float? dashHalfWidth = null)
     {
-        return CreateLayer(layerName, color, order, length, spacing, out layerRenderer, out _, speed);
+        return CreateLayer(layerName, color, order, length, spacing, out layerRenderer, out _, speed, dashHalfWidth, transform);
     }
 
-    Mesh CreateLayer(string layerName, Color color, int order, float length, float spacing, out MeshRenderer layerRenderer, out GameObject layerObject, float? speed = null)
+    Mesh CreateLayer(
+        string layerName, Color color, int order, float length, float spacing,
+        out MeshRenderer layerRenderer, out GameObject layerObject,
+        float? speed = null, float? dashHalfWidth = null, Transform parent = null)
     {
         layerObject = new GameObject(layerName, typeof(MeshFilter), typeof(MeshRenderer));
-        layerObject.transform.SetParent(transform, false);
+        layerObject.transform.SetParent(parent != null ? parent : transform, false);
 
         var mesh = new Mesh { name = layerName };
         layerObject.GetComponent<MeshFilter>().sharedMesh = mesh;
@@ -271,6 +278,8 @@ public class AllyRoadOverlay : MonoBehaviour
         layerRenderer.sharedMaterial = lineMaterial;
         layerRenderer.sortingLayerName = SortingLayer;
         layerRenderer.sortingOrder = order;
+        layerRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        layerRenderer.receiveShadows = false;
 
         var block = new MaterialPropertyBlock();
         block.SetColor(ColorId, color);
@@ -279,6 +288,8 @@ public class AllyRoadOverlay : MonoBehaviour
         block.SetFloat(SpacingId, spacing);
         if (speed.HasValue)
             block.SetFloat(SpeedId, speed.Value);
+        if (dashHalfWidth.HasValue)
+            block.SetFloat(DashHalfWidthId, dashHalfWidth.Value);
         layerRenderer.SetPropertyBlock(block);
         return mesh;
     }
