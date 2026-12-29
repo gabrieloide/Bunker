@@ -715,19 +715,8 @@ public class SimulationBridge : MonoBehaviour
         return view;
     }
 
-    // While it hovers the helicopter is a tower: it shoots enemies in range and they can shoot it down
-    public Entity StartHovering(HelicopterCardDefinition def, GameObject view, Vector3 position)
-    {
-        return StartHoveringInternal(def.life, def.damage, def.bulletPen, def.fireRate, def.range, def.baseDamageMultiplier, view, position);
-    }
-
-    // While it patrols the air strike plane is a long-range mobile tower around the chosen drop site
-    public Entity StartHovering(AirStrikeCardDefinition def, GameObject view, Vector3 position)
-    {
-        return StartHoveringInternal(def.life, def.damage, def.bulletPen, def.fireRate, def.range, def.baseDamageMultiplier, view, position);
-    }
-
-    Entity StartHoveringInternal(float life, float damage, float bulletPen, float fireRate, float range, float baseDamageMultiplier, GameObject view, Vector3 position)
+    // While it patrols, an air support unit is a mobile tower: it shoots enemies in range and they can shoot it down
+    public Entity StartHovering(AirSupportCardDefinition def, GameObject view, Vector3 position)
     {
         if (!ready) return Entity.Null;
         ColliderBox(view, out var half, out var offset);
@@ -736,10 +725,10 @@ public class SimulationBridge : MonoBehaviour
         em.AddComponent<SimulationTag>(entity);
         em.AddComponent<TowerTag>(entity);
         em.AddComponentData(entity, LocalTransform.FromPosition(position));
-        em.AddComponentData(entity, new Health { Value = life, Max = life });
+        em.AddComponentData(entity, new Health { Value = def.life, Max = def.life });
         em.AddComponentData(entity, new HitBox { HalfExtents = half, Offset = offset });
-        var weapon = PlayerWeapon(damage, bulletPen, fireRate, range, 0f, float3.zero);
-        weapon.BaseDamageCut = 1f - baseDamageMultiplier;
+        var weapon = PlayerWeapon(def.damage, def.bulletPen, def.fireRate, def.range, 0f, float3.zero);
+        weapon.BaseDamageCut = 1f - def.baseDamageMultiplier;
         em.AddComponentData(entity, weapon);
         em.AddComponentData(entity, new Target { Value = Entity.Null });
         em.AddBuffer<DamageRequest>(entity);

@@ -1,23 +1,4 @@
-// Air support, queued during preparation and launched when the wave starts: drop it on any cell
-// (path and scenery included) and the helicopter flies out of the bunker, patrols that cell, then flies home.
-public class HelicopterCard : Card
+// Queued helicopter air support card.
+public class HelicopterCard : AirSupportCard
 {
-    HelicopterCardDefinition Heli => definition as HelicopterCardDefinition;
-
-    // It flies off, so it doesn't hold the cell
-    protected override bool OccupiesCell => false;
-    protected override bool InTerritory => true;
-    protected override bool HasObstacleBelow()
-    {
-        if (!PlacementGrid.Available) return false;
-        var cell = FootprintCell();
-        return !PlacementGrid.HasGround(cell) && !PlacementGrid.IsPath(cell);
-    }
-    // The ring shows the patrol zone
-    protected override float PlacedRange => Heli != null ? Heli.patrolRadius : 0f;
-
-    protected override void CardBehaviour()
-    {
-        AirSupportQueue.Enqueue(definition, DropOrigin);
-    }
 }

@@ -3,9 +3,8 @@ using Unity.Entities;
 using UnityEngine;
 
 // Placed prefab of the Air Strike card: flies from the bunker to the chosen drop point,
-// patrols a wide zone around it as a long-range mobile tower (chasing enemies inside the zone
-// or patrolling around the site), then flies home and disappears.
-public class AirAttackManager : TurretStats, ICardConfigurable
+// patrols a wide zone around it as a long-range mobile tower, then flies home and disappears.
+public class AirAttackManager : MonoBehaviour, ICardConfigurable
 {
     const string PlaneSortingLayer = "Entity";
     const int PlaneSortingOrder = 10;
@@ -13,16 +12,8 @@ public class AirAttackManager : TurretStats, ICardConfigurable
     const float ShadowOffsetY = -0.7f;
 
     [SerializeField] Sfx PlaneSound = Sfx.PlaneFlyby;
-    [SerializeField] Sfx PlaneShoot = Sfx.PlaneShot;
-
-    [SerializeField] GameObject BulletAA;
     [SerializeField] GameObject PlaneGO;
     [SerializeField] GameObject ShadowPlaneGO;
-
-    [SerializeField] float offsetPlaneY;
-    [SerializeField] float airPlaneSpeed;
-    [SerializeField] private float distance;
-    [SerializeField] private float threshold;
 
     AirStrikeCardDefinition definition;
     GameObject activePlane;
@@ -30,7 +21,7 @@ public class AirAttackManager : TurretStats, ICardConfigurable
 
     public void Configure(CardDefinition card) => definition = card as AirStrikeCardDefinition;
 
-    private void Start()
+    void Start()
     {
         if (definition == null)
         {
@@ -80,7 +71,7 @@ public class AirAttackManager : TurretStats, ICardConfigurable
             }
         }
 
-        yield return FlyTo(activePlane, site, definition.flySpeed);
+        yield return AirSupportPatrol.FlyTo(activePlane.transform, site, definition.flySpeed);
         if (activePlane == null)
         {
             Destroy(gameObject);
@@ -89,62 +80,17 @@ public class AirAttackManager : TurretStats, ICardConfigurable
 
         var bridge = SimulationBridge.Instance;
         hoveringEntity = bridge != null ? bridge.StartHovering(definition, activePlane, site) : Entity.Null;
-        yield return Patrol(bridge, hoveringEntity, activePlane, site);
+        yield return AirSupportPatrol.Patrol(bridge, hoveringEntity, activePlane.transform, definition, site);
         ReleaseHovering(bridge);
 
         if (activePlane != null)
         {
-            yield return FlyTo(activePlane, home, definition.flySpeed);
+            yield return AirSupportPatrol.FlyTo(activePlane.transform, home, definition.flySpeed);
             if (activePlane != null)
                 Destroy(activePlane);
         }
 
         Destroy(gameObject);
-    }
-
-    IEnumerator Patrol(SimulationBridge bridge, Entity entity, GameObject plane, Vector3 site)
-    {
-        float end = Time.time + definition.hoverTime;
-        Vector3 waypoint = site;
-        while (Time.time < end && plane != null)
-        {
-            Vector3 position = plane.transform.position;
-            if (SimulationBridge.TryGetNearestEnemy(site, definition.patrolRadius, position, out Vector3 enemy))
-                waypoint = new Vector3(enemy.x, enemy.y, position.z);
-            else if ((position - waypoint).sqrMagnitude < 0.04f)
-                waypoint = site + (Vector3)(Random.insideUnitCircle * definition.patrolRadius);
-
-            Face(plane, waypoint.x - position.x);
-            position = Vector3.MoveTowards(position, waypoint, definition.patrolSpeed * Time.deltaTime);
-            plane.transform.position = position;
-            if (bridge != null)
-                bridge.MoveHovering(entity, position);
-            yield return null;
-        }
-    }
-
-    static IEnumerator FlyTo(GameObject plane, Vector3 target, float speed)
-    {
-        if (plane == null)
-            yield break;
-
-        target.z = plane.transform.position.z;
-        Face(plane, target.x - plane.transform.position.x);
-        float moveSpeed = Mathf.Max(0.1f, speed);
-        while (plane != null && (plane.transform.position - target).sqrMagnitude > 1e-4f)
-        {
-            plane.transform.position = Vector3.MoveTowards(plane.transform.position, target, moveSpeed * Time.deltaTime);
-            yield return null;
-        }
-    }
-
-    static void Face(GameObject plane, float dx)
-    {
-        if (plane == null || Mathf.Abs(dx) < 1e-4f)
-            return;
-        var scale = plane.transform.localScale;
-        scale.x = Mathf.Abs(scale.x) * (dx < 0f ? -1f : 1f);
-        plane.transform.localScale = scale;
     }
 
     void ReleaseHovering(SimulationBridge bridge)

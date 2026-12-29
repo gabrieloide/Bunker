@@ -264,10 +264,10 @@ public class BalanceWindow : EditorWindow
                 extra.Add(DerivedColumn(rows, "DPS", "Damage per second at full uptime (damage × burst × rate)", 56,
                     row => { var t = (TowerCardDefinition)row.Asset; return (t.damage * t.burstCount * t.fireRate).ToString("0.#"); },
                     row => { var t = (TowerCardDefinition)row.Asset; return t.damage * t.burstCount * t.fireRate; }));
-            if (cardType == typeof(AirStrikeCardDefinition))
-                extra.Add(DerivedColumn(rows, "Total", "Damage of the whole volley (damage × shots)", 60,
-                    row => { var a = (AirStrikeCardDefinition)row.Asset; return (a.damage * a.shotCount).ToString("0.#"); },
-                    row => { var a = (AirStrikeCardDefinition)row.Asset; return a.damage * a.shotCount; }));
+            if (typeof(AirSupportCardDefinition).IsAssignableFrom(cardType))
+                extra.Add(DerivedColumn(rows, "DPS", "Damage per second while patrolling (damage × fire rate)", 56,
+                    row => { var a = (AirSupportCardDefinition)row.Asset; return (a.damage * a.fireRate).ToString("0.#"); },
+                    row => { var a = (AirSupportCardDefinition)row.Asset; return a.damage * a.fireRate; }));
 
             var actions = new List<RowAction>
             {

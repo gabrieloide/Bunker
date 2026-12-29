@@ -27,5 +27,3 @@ MonoBehaviour:
   patrolSpeed: 4.5
   hoverTime: 8
   flySpeed: 9
-  shotCount: 5
-  shotInterval: 0.37
