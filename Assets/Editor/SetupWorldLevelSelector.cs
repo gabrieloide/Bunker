@@ -21,15 +21,15 @@ public static class SetupWorldLevelSelector
         }
 
         // Load Sprites
-        var sB1 = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/32x32/b1island.png");
-        var sB2 = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/32x32/b2island.png");
-        var sB3 = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/32x32/b3island.png");
-        var sB4 = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/32x32/b4island.png");
-        var sB5 = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/32x32/b5island.png");
-        var sDestroyed = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/32x32/destroyed.png");
-        var sName = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/32x32/name.png");
-        var sStairsLeft = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/32x32/stairsleft.png");
-        var sStairsRight = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/32x32/stairsright.png");
+        var sB1 = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/Environment/Bunker1_Island.png");
+        var sB2 = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/Environment/Bunker2_Island.png");
+        var sB3 = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/Environment/Bunker3_Island.png");
+        var sB4 = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/Environment/Bunker4_Island.png");
+        var sB5 = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/Environment/Bunker5_Island.png");
+        var sDestroyed = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/Environment/BunkerDestroyed.png");
+        var sName = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/UI/LevelNameFrame.png");
+        var sStairsLeft = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/Environment/StairsLeft.png");
+        var sStairsRight = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/Environment/StairsRight.png");
 
         var fontPrompt = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>("Assets/Fonts/WINDOWS_COMMAND_PROMPT SDF.asset");
         var spaceMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Shaders/PixelArtSpace.mat");
